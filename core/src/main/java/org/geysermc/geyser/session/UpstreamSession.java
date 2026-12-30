@@ -34,6 +34,7 @@ import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.geysermc.geyser.api.network.MessageDirection;
 import org.geysermc.geyser.network.bedrock.GeyserBedrockPeer;
+import org.geysermc.geyser.network.bedrock.GeyserServerSession;
 
 import java.net.InetSocketAddress;
 import java.util.ArrayDeque;
@@ -46,6 +47,10 @@ public class UpstreamSession {
     @Getter @Setter
     private boolean initialized = false;
     private Queue<BedrockPacket> postStartGamePackets = new ArrayDeque<>();
+    /**
+     * Set once a split-screen guest left. Their slot can belong to someone else by now, while the connection is still up.
+     */
+    private volatile boolean guestLeft = false;
 
     public void sendPacket(@NonNull BedrockPacket packet) {
         packet = this.geyserSession.getNetwork().handleBedrockPacket(packet, MessageDirection.CLIENTBOUND);
@@ -69,8 +74,44 @@ public class UpstreamSession {
         }
     }
 
+    /**
+     * Sends packets to this session's own player. The peer doesn't know which of a console's players it is.
+     */
+    public void sendPacketsImmediately(@NonNull BedrockPacket... packets) {
+        if (!isClosed()) {
+            session.getPeer().sendPacketsImmediately(subClientId(), 0, packets);
+        }
+    }
+
     public void disconnect(String reason) {
         this.session.disconnect(reason);
+        if (isGuest()) {
+            detachGuest();
+        }
+    }
+
+    /**
+     * Stops sending to a split-screen guest and frees their slot, without telling the console.
+     */
+    public void detachGuest() {
+        if (!guestLeft) {
+            guestLeft = true;
+            ((GeyserBedrockPeer) session.getPeer()).removeGuest(session);
+        }
+    }
+
+    /**
+     * @return whether this is a split-screen guest, sharing the connection of the console's first player
+     */
+    public boolean isGuest() {
+        return session.isSubClient();
+    }
+
+    /**
+     * @return 0 for the player who owns the connection, 1 to 3 for a split-screen guest
+     */
+    public int subClientId() {
+        return session instanceof GeyserServerSession serverSession ? serverSession.subClientId() : 0;
     }
 
     /**
@@ -93,7 +134,7 @@ public class UpstreamSession {
     }
 
     public boolean isClosed() {
-        return !session.getPeer().isConnected() && !session.getPeer().isConnecting();
+        return guestLeft || (!session.getPeer().isConnected() && !session.getPeer().isConnecting());
     }
 
     public InetSocketAddress getAddress() {
@@ -124,6 +165,11 @@ public class UpstreamSession {
     }
 
     public void forciblyClose() {
+        if (isGuest()) {
+            // The connection isn't theirs to close
+            detachGuest();
+            return;
+        }
         this.session.getPeer().getChannel().close();
     }
 }

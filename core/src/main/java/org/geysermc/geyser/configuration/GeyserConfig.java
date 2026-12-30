@@ -63,6 +63,9 @@ public interface GeyserConfig {
     @Comment("Gameplay options that affect Bedrock players")
     GameplayConfig gameplay();
 
+    @Comment("Split screen on consoles. Off unless a host is listed.")
+    SplitScreenConfig splitScreen();
+
     @Comment("The default locale if we don't have the one the client requested. If set to \"system\", the system's language will be used.")
     @DefaultString(GeyserLocale.SYSTEM_LOCALE)
     @NonNull
@@ -401,6 +404,46 @@ public interface GeyserConfig {
         @Comment("How often to ping the Java server to refresh MOTD and player count, in seconds.")
         @DefaultNumeric(3)
         int pingPassthroughInterval();
+    }
+
+    @ConfigSerializable
+    interface SplitScreenConfig {
+        @Comment("""
+            Players who can bring others on their console, and who those can be.
+            A console doesn't prove who the other players are, so this trusts the listed host instead. Only list people who may
+            play as their guests. This needs "validate-bedrock-login", or anyone can pose as a host. For example:
+              - xuid: "2533274800000001"
+                guests:
+                  - profile: "1234567890"
+                    xuid: "2533274800000002"
+                    name: "GuestGamertag"
+            "profile" is the nickname or an ID of the console profile the guest picks. An ID is safer, as anyone can choose a nickname.
+            The console logs both when a guest that isn't listed is refused. Keep the quotes around IDs.""")
+        default List<SplitScreenHost> hosts() {
+            return List.of();
+        }
+    }
+
+    @ConfigSerializable
+    interface SplitScreenHost {
+        @AsteriskSerializer.Secret
+        String xuid();
+
+        default List<SplitScreenGuest> guests() {
+            return List.of();
+        }
+    }
+
+    @ConfigSerializable
+    interface SplitScreenGuest {
+        @AsteriskSerializer.Secret
+        String profile();
+
+        @AsteriskSerializer.Secret
+        String xuid();
+
+        @AsteriskSerializer.Secret
+        String name();
     }
 
     @ConfigSerializable

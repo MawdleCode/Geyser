@@ -283,6 +283,11 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
 
     private final GeyserImpl geyser;
     private final UpstreamSession upstream;
+    /**
+     * For a split-screen guest, the session of the player who owns the console's connection.
+     */
+    @Setter
+    private @Nullable GeyserSession splitScreenHost;
     private DownstreamSession downstream;
     /**
      * The loop where all packets and ticking is processed to prevent concurrency issues.
@@ -1485,6 +1490,12 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
      * Called every Minecraft tick.
      */
     protected void tick() {
+        if (splitScreenHost != null && splitScreenHost.isClosed()) {
+            // Kicked by the server, for one. The console leaves as a whole, but only once the player confirms
+            disconnect("The first player on this console left.");
+            return;
+        }
+
         try {
             inventoryClicksLeft = ClickPlan.MAX_CLICKS_PER_TICK;
             pistonCache.tick();
@@ -1564,7 +1575,7 @@ public class GeyserSession implements GeyserConnection, GeyserCommandSource, Jav
             this.dialogManager.tick();
             this.waypointCache.tick();
 
-            this.upstream.getSession().getPeer().sendPacketsImmediately(0, 0, queuedImmediatelyPackets.toArray(new BedrockPacket[0]));
+            this.upstream.sendPacketsImmediately(queuedImmediatelyPackets.toArray(new BedrockPacket[0]));
             queuedImmediatelyPackets.clear();
 
             CooldownUtils.tickCooldown(this);

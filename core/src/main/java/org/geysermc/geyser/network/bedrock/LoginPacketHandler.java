@@ -41,12 +41,14 @@ import org.cloudburstmc.protocol.bedrock.packet.LoginPacket;
 import org.cloudburstmc.protocol.bedrock.packet.NetworkSettingsPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayStatusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestNetworkSettingsPacket;
+import org.cloudburstmc.protocol.bedrock.packet.SubClientLoginPacket;
 import org.cloudburstmc.protocol.common.PacketSignal;
 import org.cloudburstmc.protocol.common.util.Zlib;
 import org.geysermc.geyser.Constants;
 import org.geysermc.geyser.GeyserImpl;
 import org.geysermc.geyser.api.event.bedrock.SessionDefineNetworkChannelsEvent;
 import org.geysermc.geyser.api.event.bedrock.SessionInitializeEvent;
+import org.geysermc.geyser.network.bedrock.splitscreen.SplitScreenLogin;
 import org.geysermc.geyser.registry.BlockRegistries;
 import org.geysermc.geyser.registry.Registries;
 import org.geysermc.geyser.session.GeyserSession;
@@ -77,6 +79,11 @@ public class LoginPacketHandler extends LoggingPacketHandler {
         ZlibCompression compression = new ZlibCompression(Zlib.RAW);
         compression.setLevel(this.geyser.config().advanced().bedrock().compressionLevel());
         this.compressionStrategy = new SimpleCompressionStrategy(compression);
+
+        if (session.getUpstream().isGuest()) {
+            // The console's first player already settled everything about the connection
+            this.stage = Stage.GUEST_LOGIN;
+        }
     }
 
     @Override
@@ -177,6 +184,22 @@ public class LoginPacketHandler extends LoggingPacketHandler {
     }
 
     @Override
+    public PacketSignal handle(SubClientLoginPacket loginPacket) {
+        if (geyser.isShuttingDown() || geyser.isReloading()) {
+            session.disconnect(GeyserLocale.getLocaleStringLog("geyser.core.shutdown.kick.message"));
+            return PacketSignal.HANDLED;
+        }
+
+        stage = Stage.DONE;
+        loginProtocolVersion = session.protocolVersion();
+
+        if (SplitScreenLogin.login(session, loginPacket)) {
+            finishLogin();
+        }
+        return PacketSignal.HANDLED;
+    }
+
+    @Override
     public PacketSignal handle(ClientToServerHandshakePacket packet) {
         stage = Stage.DONE;
         finishLogin();
@@ -220,7 +243,11 @@ public class LoginPacketHandler extends LoggingPacketHandler {
 
         UpstreamPacketHandler handler = new UpstreamPacketHandler(geyser, session);
         session.getUpstream().getSession().setPacketHandler(handler);
-        handler.sendResourcePacksInfo();
+        if (session.getUpstream().isGuest()) {
+            handler.joinGuest(session.getSplitScreenHost());
+        } else {
+            handler.sendResourcePacksInfo();
+        }
     }
 
     /**
@@ -229,6 +256,10 @@ public class LoginPacketHandler extends LoggingPacketHandler {
     private enum Stage {
         NETWORK_SETTINGS(RequestNetworkSettingsPacket.class),
         LOGIN(LoginPacket.class),
+        /**
+         * The only stage of a split-screen guest.
+         */
+        GUEST_LOGIN(SubClientLoginPacket.class),
         /**
          * Accepts the handshake only once it is read through the decryptor.
          */

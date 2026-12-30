@@ -149,6 +149,36 @@ public final class BedrockClientData {
     @Setter
     private transient String originalString = null;
 
+    /**
+     * Fills in what a console leaves out for a split-screen guest, as these belong to the console rather than the player.
+     */
+    public void inheritFrom(BedrockClientData host) {
+        if (gameVersion == null) {
+            gameVersion = host.gameVersion;
+        }
+        if (serverAddress == null || serverAddress.isBlank()) {
+            serverAddress = host.serverAddress;
+        }
+        if (languageCode == null) {
+            languageCode = host.languageCode;
+        }
+        if (deviceOs == null) {
+            deviceOs = host.deviceOs;
+        }
+        if (deviceModel == null) {
+            deviceModel = host.deviceModel;
+        }
+        if (uiProfile == null) {
+            uiProfile = host.uiProfile;
+        }
+        if (currentInputMode == null) {
+            currentInputMode = host.currentInputMode;
+        }
+        if (defaultInputMode == null) {
+            defaultInputMode = host.defaultInputMode;
+        }
+    }
+
     public String getLanguageCode() {
         return languageCode != null && LANGUAGE_CODE.matcher(languageCode).matches() ? languageCode : "en_US";
     }

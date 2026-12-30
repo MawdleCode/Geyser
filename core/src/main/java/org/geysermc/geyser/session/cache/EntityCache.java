@@ -43,6 +43,7 @@ import org.geysermc.geyser.entity.type.Leashable;
 import org.geysermc.geyser.entity.type.Tickable;
 import org.geysermc.geyser.entity.type.player.PlayerEntity;
 import org.geysermc.geyser.session.GeyserSession;
+import org.geysermc.geyser.session.UpstreamSession;
 import org.geysermc.geyser.session.cache.waypoint.GeyserWaypoint;
 
 import java.util.ArrayList;
@@ -62,6 +63,9 @@ import java.util.function.Consumer;
  * for that player (e.g. seeing vanished players from /vanish)
  */
 public class EntityCache {
+    private static final AtomicLong GUEST_ID_RANGES = new AtomicLong();
+    private static final long GUEST_ID_RANGE = 1L << 32;
+
     private final GeyserSession session;
 
     /**
@@ -94,10 +98,23 @@ public class EntityCache {
     private final Int2IntMap delayedLeashHolders = new Int2IntOpenHashMap();
 
     @Getter
-    private final AtomicLong nextEntityId = new AtomicLong(2L);
+    private final AtomicLong nextEntityId;
 
     public EntityCache(GeyserSession session) {
         this.session = session;
+        this.nextEntityId = new AtomicLong(firstEntityId(session));
+    }
+
+    /**
+     * A console keeps one entity list for all its local players, while every one of them is a session of its own here.
+     * So each split-screen guest gets a range no other session uses, not even an earlier guest in the same slot.
+     */
+    private static long firstEntityId(GeyserSession session) {
+        UpstreamSession upstream = session.getUpstream();
+        if (upstream == null || upstream.getSession() == null || !upstream.isGuest()) {
+            return 2L;
+        }
+        return GUEST_ID_RANGES.incrementAndGet() * GUEST_ID_RANGE + 2L;
     }
 
     public long nextEntityId() {

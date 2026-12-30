@@ -69,7 +69,7 @@ public final class SessionManager {
 
     public void removeSession(GeyserSession session) {
         UUID uuid = session.getPlayerEntity().uuid();
-        if (uuid == null || sessions.remove(uuid) == null) {
+        if (uuid == null || !sessions.remove(uuid, session)) {
             // Connection was likely pending
             pendingSessions.remove(session);
         }

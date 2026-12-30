@@ -29,6 +29,7 @@ import io.netty.buffer.Unpooled;
 import org.cloudburstmc.math.vector.Vector2f;
 import org.cloudburstmc.protocol.bedrock.data.ResourcePackType;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
+import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ModalFormResponsePacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePackChunkDataPacket;
@@ -118,9 +119,44 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
         GeyserLocale.loadGeyserLocale(session.locale());
     }
 
+    /**
+     * Joins a split-screen guest straight away. The console got its resource packs with its first player.
+     */
+    void joinGuest(GeyserSession host) {
+        finishedResourcePackSending = true;
+        session.integratedPackActive(host.integratedPackActive());
+        session.setAllowVibrantVisuals(host.isAllowVibrantVisuals());
+        GeyserLocale.loadGeyserLocale(session.locale());
+        login();
+    }
+
+    /**
+     * The only sign of a guest leaving, as the connection stays up for the others.
+     */
+    @Override
+    public PacketSignal handle(DisconnectPacket packet) {
+        if (session.getUpstream().isGuest()) {
+            ((GeyserBedrockPeer) session.getUpstream().getSession().getPeer())
+                .leaveSilently(session.getUpstream().getSession(), "Split-screen player left");
+            return PacketSignal.HANDLED;
+        }
+        return super.handle(packet);
+    }
+
+    private void login() {
+        if (geyser.config().java().authType() != AuthType.ONLINE) {
+            session.authenticate(session.getAuthData().name());
+        } else if (!couldLoginUserByName(session.getAuthData().name())) {
+            // We must spawn the white world
+            session.connect();
+        }
+        geyser.getLogger().info(GeyserLocale.getLocaleStringLog("geyser.network.connect", session.getAuthData().name() +
+            " (" + session.protocolVersion() + ")"));
+    }
+
     @Override
     public PacketSignal handle(ResourcePackClientResponsePacket packet) {
-        if (session.getUpstream().isClosed() || session.isClosed()) {
+        if (session.getUpstream().isClosed() || session.isClosed() || session.getUpstream().isGuest()) {
             return PacketSignal.HANDLED;
         }
 
@@ -132,14 +168,7 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
         switch (packet.getStatus()) {
             case COMPLETED -> {
                 finishedResourcePackSending = true;
-                if (geyser.config().java().authType() != AuthType.ONLINE) {
-                    session.authenticate(session.getAuthData().name());
-                } else if (!couldLoginUserByName(session.getAuthData().name())) {
-                    // We must spawn the white world
-                    session.connect();
-                }
-                geyser.getLogger().info(GeyserLocale.getLocaleStringLog("geyser.network.connect", session.getAuthData().name() +
-                    " (" + session.protocolVersion() + ")"));
+                login();
             }
             case SEND_PACKS -> {
                 // Bedrock clients can send empty "send_packs" responses, in which case we shouldn't send anything back
@@ -228,7 +257,7 @@ public class UpstreamPacketHandler extends LoggingPacketHandler {
 
     @Override
     public PacketSignal handle(ResourcePackChunkRequestPacket packet) {
-        if (session.getUpstream().isClosed() || session.isClosed()) {
+        if (session.getUpstream().isClosed() || session.isClosed() || session.getUpstream().isGuest()) {
             return PacketSignal.HANDLED;
         }
 

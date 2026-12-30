@@ -36,6 +36,7 @@ import org.cloudburstmc.protocol.bedrock.netty.initializer.BedrockServerInitiali
 import org.geysermc.geyser.GeyserImpl;
 import org.geysermc.geyser.api.event.bedrock.SessionDefineNetworkChannelsEvent;
 import org.geysermc.geyser.network.bedrock.GeyserBedrockPeer;
+import org.geysermc.geyser.network.bedrock.GeyserServerSession;
 import org.geysermc.geyser.network.bedrock.InvalidPacketHandler;
 import org.geysermc.geyser.network.bedrock.LoginPacketHandler;
 import org.geysermc.geyser.session.GeyserSession;
@@ -56,12 +57,21 @@ public abstract class GeyserServerInitializer extends BedrockServerInitializer {
     }
 
     @Override
+    public BedrockServerSession createSession0(BedrockPeer peer, int subClientId) {
+        return new GeyserServerSession(peer, subClientId);
+    }
+
+    @Override
     public void initSession(@NonNull BedrockServerSession bedrockServerSession) {
         try {
             bedrockServerSession.setLogging(this.geyser.config().debugMode());
             GeyserSession session = new GeyserSession(this.geyser, bedrockServerSession, this.eventLoopGroup.next());
 
-            if (!bedrockServerSession.isSubClient()) {
+            GeyserBedrockPeer peer = (GeyserBedrockPeer) bedrockServerSession.getPeer();
+            if (bedrockServerSession.isSubClient()) {
+                session.setSplitScreenHost(peer.getPrimarySession());
+            } else {
+                peer.setPrimarySession(session);
                 InvalidPacketHandler handler = bedrockServerSession.getPeer().getChannel().pipeline().get(InvalidPacketHandler.class);
                 if (handler != null) {
                     handler.setSession(session);
